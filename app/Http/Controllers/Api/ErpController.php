@@ -482,6 +482,62 @@ class ErpController extends BaseController
     }
 
     /**
+     * El trabajador observa su boleta (no está conforme). Body: { periodo, observacion }.
+     * Queda EST_ENTREGA = 'OBSERVADA' para que RR.HH. la revise.
+     */
+    public function observarBoleta(Request $request): JsonResponse
+    {
+        try {
+            $v = $request->validate([
+                'periodo'     => 'required|string|regex:/^\d{6}$/',
+                'observacion' => 'required|string|min:5|max:500',
+            ]);
+        } catch (ValidationException $e) {
+            return $this->error('Escriba su observación (mínimo 5 caracteres).', 422, $e->errors());
+        }
+
+        [$dbName, $codPersonal, $codErp] = $this->resolverContexto($request);
+
+        try {
+            $result = $this->erpService->observarBoleta(
+                dbName:        $dbName,
+                codEmpresaErp: $codErp,
+                codPersonal:   $codPersonal,
+                anoProceso:    (int) substr($v['periodo'], 0, 4),
+                mesProceso:    (int) substr($v['periodo'], 4, 2),
+                obs:           trim($v['observacion']),
+            );
+        } catch (QueryException $e) {
+            report($e);
+            return $this->error('No se pudo registrar la observación.', 500);
+        }
+
+        if ($result === null) {
+            return $this->error('Primero abra la boleta de este período.', 404);
+        }
+        if (!$result['actualizado']) {
+            return $this->error('Esta boleta ya tiene tu conformidad.', 409);
+        }
+
+        return $this->success($result, 'Observación enviada a Recursos Humanos.');
+    }
+
+    /** Boletas pendientes de conformidad (aviso en Inicio y contador del menú). */
+    public function boletasPendientes(Request $request): JsonResponse
+    {
+        [$dbName, $codPersonal, $codErp] = $this->resolverContexto($request);
+
+        try {
+            $data = $this->erpService->getBoletasPendientes($dbName, $codErp, $codPersonal);
+        } catch (QueryException $e) {
+            report($e);
+            $data = ['total' => 0, 'periodos' => []];
+        }
+
+        return $this->success($data, 'Boletas pendientes de conformidad.');
+    }
+
+    /**
      * Configuración de vacaciones del trabajador autenticado.
      * Devuelve habilitado (bool), limite_dias_anio (int|null), dias_usados_anio (int).
      * Si el SP no está instalado aún, responde con valores permisivos por defecto.

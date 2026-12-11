@@ -28,6 +28,12 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Boletas: desde qué período (AAAAMM) se pide conformidad al trabajador.
+    // Los anteriores no cuentan como pendientes.
+    'boletas' => [
+        'conformidad_desde' => env('BOLETA_CONFORMIDAD_DESDE', '202610'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

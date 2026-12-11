@@ -525,7 +525,79 @@ class ErpService
             'tip_boleta'         => $r->TIP_BOLETA ?? 'REMUNERACION',
             'fec_primera_vis'    => $r->FEC_PRIMERA_VIS,
             'ind_firma_conforme' => $r->IND_FIRMA_CONFORME ?? 'N',
+            'fec_firma_conforme' => $r->FEC_FIRMA_CONFORME ?? null,
+            'est_entrega'        => $r->EST_ENTREGA ?? 'ENTREGADA',
+            'obs_trabajador'     => $r->OBS_TRABAJADOR ?? null,
+            'fec_observacion'    => $r->FEC_OBSERVACION ?? null,
         ], $rows);
+    }
+
+    /**
+     * Boletas que el trabajador aún debe revisar: períodos con planilla desde
+     * config('services.boletas.conformidad_desde') que no están conformes ni observados.
+     *
+     * @return array{total:int, periodos:array<int,array{periodo:string, vista:bool}>}
+     */
+    public function getBoletasPendientes(string $dbName, string $codEmpresaErp, string $codPersonal): array
+    {
+        $desde    = (string) config('services.boletas.conformidad_desde', '202610');
+        $periodos = $this->getPeriodos($dbName, $codEmpresaErp, $codPersonal, 24);
+        try {
+            $vistas = collect($this->getBoletasVistas($dbName, $codEmpresaErp, $codPersonal))
+                ->where('tip_boleta', 'REMUNERACION')->keyBy('periodo');
+        } catch (\Illuminate\Database\QueryException) {
+            $vistas = collect();
+        }
+
+        $pend = [];
+        foreach ($periodos as $p) {
+            $clave = $p['periodo_clave'] ?? sprintf('%04d%02d', $p['ANO_PROCESO'], $p['MES_PROCESO']);
+            if ($clave < $desde) {
+                continue;
+            }
+            $v = $vistas->get($clave);
+            if ($v && ($v['ind_firma_conforme'] === 'S' || $v['est_entrega'] === 'OBSERVADA')) {
+                continue;
+            }
+            $pend[] = ['periodo' => $clave, 'vista' => (bool) $v];
+        }
+
+        return ['total' => count($pend), 'periodos' => $pend];
+    }
+
+    /**
+     * Observación del trabajador a su boleta (SP_INTRANET_OBSERVAR_BOLETA). Igual que la
+     * conformidad: el ID se busca con el trabajador de la sesión.
+     *
+     * @return array|null  null = no la ha visto
+     */
+    public function observarBoleta(
+        string $dbName,
+        string $codEmpresaErp,
+        string $codPersonal,
+        int    $anoProceso,
+        int    $mesProceso,
+        string $obs,
+    ): ?array {
+        $log = DB::selectOne(
+            "SELECT TOP 1 ID FROM [{$dbName}].dbo.LOG_VISUALIZACION_BOLETA
+              WHERE COD_EMPRESA = ? AND COD_PERSONAL = ? AND ANO_PROCESO = ? AND MES_PROCESO = ?
+                AND ISNULL(TIP_BOLETA, 'REMUNERACION') = 'REMUNERACION'
+              ORDER BY ID",
+            [$codEmpresaErp, $codPersonal, $anoProceso, $mesProceso]
+        );
+        if (!$log) {
+            return null;
+        }
+
+        $row = DB::selectOne("EXEC [{$dbName}].dbo.SP_INTRANET_OBSERVAR_BOLETA @ID_LOG = ?, @OBS = ?", [(int) $log->ID, $obs]);
+
+        return [
+            'actualizado'     => (int) ($row->FILAS_AFECTADAS ?? 0) > 0,
+            'est_entrega'     => $row->EST_ENTREGA ?? null,
+            'obs_trabajador'  => $row->OBS_TRABAJADOR ?? null,
+            'fec_observacion' => $row->FEC_OBSERVACION ?? null,
+        ];
     }
 
     /**

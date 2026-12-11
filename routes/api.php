@@ -83,6 +83,8 @@ Route::middleware(['auth:sanctum', CheckSessionActivity::class])->group(function
         Route::get('/boletas-vistas',                           [ErpController::class, 'boletasVistas']);
         Route::post('/boletas-vistas',                          [ErpController::class, 'registrarVisBoleta']);
         Route::post('/boletas-vistas/conformidad',              [ErpController::class, 'confirmarBoleta']);
+        Route::post('/boletas-vistas/observacion',              [ErpController::class, 'observarBoleta']);
+        Route::get('/boletas-pendientes',                       [ErpController::class, 'boletasPendientes']);
     });
 
     // Evaluar a mi personal — el jefe califica su sección (SP_RRHH_JEFE_* del hub)
